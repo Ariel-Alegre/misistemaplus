@@ -88,7 +88,8 @@ app.post('/auth/logout',async(_,res)=>{
  res.sendStatus(204)
 })
 app.post('/auth/password',async(req,res)=>{
- const password=z.string().min(12).refine(p=>Buffer.byteLength(p)<=72).parse(req.body.password)
+ const minimum=res.locals.user.role==='ROOT'?6:12
+ const password=z.string().min(minimum).refine(p=>Buffer.byteLength(p)<=72).parse(req.body.password)
  const {id}=res.locals.user
  await db.transaction(async transaction=>{
  await db.query('UPDATE users SET hash=$1,reset=false WHERE id=$2',{bind:[await bcrypt.hash(password,12),id],transaction})
