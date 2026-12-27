@@ -18,38 +18,64 @@ if(process.env.NODE_ENV==='production')app.set('trust proxy',1)
 const http=createServer(app)
 const origins=config.CORS_ORIGINS.split(',')
 const io=new Server(http,{path:config.SOCKET_PATH,cors:{origin:origins}})
-app.use(helmet(),cors({origin:origins}),express.json({limit:'32kb'}))
+app.use(helmet(),cors({origin:origins,credentials:true}),express.json({limit:'32kb'}))
 app.get('/health',async (_,res)=>{
  await db.authenticate()
  res.json({ok:true})
 })
-app.use('/auth',rateLimit({windowMs:60000,limit:15}))
+app.use('/auth/login',rateLimit({windowMs:60000,limit:15}))
+app.use('/auth/refresh',rateLimit({windowMs:60000,limit:120}))
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex')
 const access=(sid:string)=>jwt.sign({sid},config.JWT_SECRET,{expiresIn:config.JWT_ACCESS_EXPIRES_IN,algorithm:'HS256'})
-const refresh=()=>jwt.sign({nonce:randomBytes(32).toString('hex')},config.JWT_REFRESH_SECRET,{expiresIn:config.JWT_REFRESH_EXPIRES_IN,algorithm:'HS256'})
+const refresh=(persistent=false)=>jwt.sign({nonce:randomBytes(32).toString('hex'),persistent},config.JWT_REFRESH_SECRET,
+ persistent?{algorithm:'HS256'}:{expiresIn:config.JWT_REFRESH_EXPIRES_IN,algorithm:'HS256'})
+const browser=z.enum(['root','shop'])
+const cookieName=(client:string)=>'msp_'+client
+const cookieOptions:express.CookieOptions={httpOnly:true,secure:true,sameSite:'none',partitioned:true,path:'/auth'}
+function remember(res:express.Response,client:string,token:string){
+ res.cookie(cookieName(client),token,{...cookieOptions,maxAge:400*86400000})
+}
+function browserToken(req:express.Request,client:string){
+ return req.headers.cookie?.split(/;\s*/).find(c=>c.startsWith(cookieName(client)+'='))?.split('=')[1]
+}
+app.use('/auth',(req,res,next)=>{
+ res.set('Cache-Control','no-store')
+ if(req.body?.client&&!origins.includes(req.get('Origin')??''))return res.sendStatus(403)
+ next()
+})
 const allowed="(u.business IS NULL OR (b.active AND (b.expires IS NULL OR b.expires>now())))"
-type User={id:string,role:string,reset:boolean,business:string|null,sid:string,hash:string}
+type User={id:string,email:string,role:string,reset:boolean,business:string|null,sid:string,hash:string}
 async function session(token:string){
  let sid:string
  try{sid=z.string().uuid().parse((jwt.verify(token,config.JWT_SECRET,{algorithms:['HS256']}) as jwt.JwtPayload).sid)}
  catch{return}
- return (await rows<User>(`SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.owner LEFT JOIN businesses b ON b.id=u.business WHERE s.id=$1 AND s.expires>now() AND ${allowed}`,sid))[0]
+ return (await rows<User>(`SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.owner LEFT JOIN businesses b ON b.id=u.business WHERE s.id=$1 AND (s.expires IS NULL OR s.expires>now()) AND ${allowed}`,sid))[0]
 }
 app.post('/auth/login',async(req,res)=>{
- const {email,password}=z.object({email:z.string().email(),password:z.string().max(72)}).parse(req.body)
+ const {email,password,client,persistent}=z.object({email:z.string().email(),password:z.string().max(72),client:browser.optional(),persistent:z.boolean().optional()}).parse(req.body)
  const [user]=await rows<User>(`SELECT u.* FROM users u LEFT JOIN businesses b ON b.id=u.business WHERE u.email=$1 AND ${allowed}`,email.toLowerCase())
  if(!user||!await bcrypt.compare(password,user.hash))return res.sendStatus(401)
- const token=refresh()
- const [s]=await rows<{id:string}>("INSERT INTO sessions(owner,refresh,expires) VALUES($1,$2,now()+$3*interval '1 second') RETURNING id",user.id,digest(token),config.JWT_REFRESH_EXPIRES_IN)
- res.json({access:access(s.id),refresh:token,reset:user.reset,role:user.role})
+ if(client&&(client==='root')!==(user.role==='ROOT'))return res.sendStatus(403)
+ const keep=!!(persistent||client)&&!user.reset
+ const token=refresh(keep)
+ const [s]=await rows<{id:string}>("INSERT INTO sessions(owner,refresh,expires) VALUES($1,$2,now()+$3*interval '1 second') RETURNING id",user.id,digest(token),keep?null:config.JWT_REFRESH_EXPIRES_IN)
+ if(client&&keep)remember(res,client,token)
+ res.json({access:access(s.id),refresh:client?undefined:token,reset:user.reset,role:user.role,email:user.email})
 })
 app.post('/auth/refresh',async(req,res)=>{
- const old=z.string().parse(req.body.refresh)
- try{jwt.verify(old,config.JWT_REFRESH_SECRET,{algorithms:['HS256']})}catch{return res.sendStatus(401)}
- const next=refresh()
- const [s]=await rows<{id:string}>(`UPDATE sessions s SET refresh=$1 FROM users u LEFT JOIN businesses b ON b.id=u.business WHERE s.owner=u.id AND s.refresh=$2 AND s.expires>now() AND ${allowed} RETURNING s.id`,digest(next),digest(old))
+ const client=browser.optional().parse(req.body?.client)
+ const old=client?browserToken(req,client):req.body?.refresh
+ if(typeof old!=='string')return res.sendStatus(401)
+ let claims:jwt.JwtPayload
+ try{claims=jwt.verify(old,config.JWT_REFRESH_SECRET,{algorithms:['HS256']}) as jwt.JwtPayload}catch{return res.sendStatus(401)}
+ const next=claims.persistent?old:refresh()
+ const [s]=await rows<{id:string,role:string,email:string,reset:boolean}>(`UPDATE sessions s SET refresh=$1 FROM users u LEFT JOIN businesses b ON b.id=u.business WHERE s.owner=u.id AND s.refresh=$2 AND (s.expires IS NULL OR s.expires>now()) AND ${allowed} RETURNING s.id,u.role,u.email,u.reset`,digest(next),digest(old))
  if(!s)return res.sendStatus(401)
- res.json({access:access(s.id),refresh:next})
+ if(client){
+ if((client==='root')!==(s.role==='ROOT')||s.reset)return res.sendStatus(401)
+ remember(res,client,next)
+ }
+ res.json({access:access(s.id),refresh:client?undefined:next,role:s.role,email:s.email,reset:s.reset})
 })
 app.post('/license/validate',async(req,res)=>{
  const {payload,signature}=z.object({payload:z.string().max(2000),signature:z.string().max(200)}).parse(req.body)
@@ -75,17 +101,20 @@ app.get('/store/:slug',async(req,res)=>{
  price:catalog!.prices?p.price:undefined,currency:catalog!.prices?p.currency:undefined
  }))})
 })
+app.post('/auth/logout',async(req,res)=>{
+ const client=browser.optional().parse(req.body?.client)
+ const refreshToken=client?browserToken(req,client):req.body?.refresh
+ const user=await session(req.headers.authorization?.split(' ')[1]??'')
+ const [revoked]=await rows<{id:string}>('DELETE FROM sessions WHERE id=$1 OR refresh=$2 RETURNING id',user?.sid??null,typeof refreshToken==='string'?digest(refreshToken):null)
+ if(client)res.clearCookie(cookieName(client),cookieOptions)
+ if(revoked)io.in(revoked.id).disconnectSockets()
+ res.sendStatus(204)
+})
 app.use(async(req,res,next)=>{
  const user=await session(req.headers.authorization?.split(' ')[1]??'')
  if(!user)return res.sendStatus(401)
  res.locals.user=user
  next()
-})
-app.post('/auth/logout',async(_,res)=>{
- const {sid}=res.locals.user
- await rows('DELETE FROM sessions WHERE id=$1',sid)
- io.in(sid).disconnectSockets()
- res.sendStatus(204)
 })
 app.post('/auth/password',async(req,res)=>{
  const minimum=res.locals.user.role==='ROOT'?6:12
@@ -150,17 +179,22 @@ app.post('/root/businesses/:id/manage',async(req,res)=>{
  res.json(action==='password'?{password}:{ok:true})
 })
 app.post('/root/businesses',async(req,res)=>{
- const body=z.object({name:z.string().trim().min(1),email:z.string().email(),mode:z.enum(['Cloud','Desktop']),license:z.enum(['trial','monthly','permanent'])}).parse(req.body)
- const password=randomBytes(18).toString('base64url')
+ const body=z.object({
+ name:z.string().trim().min(1),email:z.string().trim().email(),
+ industry:z.literal('CELULARES').default('CELULARES'),
+ password:z.string().min(6).refine(p=>Buffer.byteLength(p)<=72&&p.trim().length>=6).optional(),
+ mode:z.enum(['Cloud','Desktop']),license:z.enum(['trial','monthly','permanent'])
+ }).parse(req.body)
+ const password=body.password??randomBytes(18).toString('base64url')
  const id=await db.transaction(async transaction=>{
- const [data]=await db.query(`INSERT INTO businesses(name,mode,license,expires) SELECT $1,mode,$3,CASE WHEN $3='trial' THEN now()+days*interval '1 day' WHEN $3='monthly' THEN now()+interval '1 month' END FROM plans WHERE mode=$2 RETURNING id`,{bind:[body.name,body.mode,body.license],transaction})
+ const [data]=await db.query(`INSERT INTO businesses(name,mode,license,expires,industry) SELECT $1,mode,$3,CASE WHEN $3='trial' THEN now()+days*interval '1 day' WHEN $3='monthly' THEN now()+interval '1 month' END,$4 FROM plans WHERE mode=$2 RETURNING id`,{bind:[body.name,body.mode,body.license,body.industry],transaction})
  const id=(data[0] as {id:string}).id
  await db.query("INSERT INTO users(email,hash,role,business) VALUES($1,$2,'PROPIETARIO',$3)",{bind:[body.email.toLowerCase(),await bcrypt.hash(password,12),id],transaction})
  await db.query("INSERT INTO audit(actor,action,target) VALUES($1,'create',$2)",{bind:[res.locals.user.id,id],transaction})
  return id
  })
  io.to('root').emit('business:updated')
- res.status(201).json({id,password})
+ res.status(201).json(body.password?{id}:{id,password})
 })
 app.patch('/root/businesses/:id',async(req,res)=>{
  const id=z.string().uuid().parse(req.params.id)

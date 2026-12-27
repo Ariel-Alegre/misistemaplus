@@ -7,6 +7,7 @@ await db.transaction(async transaction=>{
  expires timestamptz, active boolean NOT NULL DEFAULT true,
  created timestamptz DEFAULT now(),CHECK((license='permanent')=(expires IS NULL))
  );
+ ALTER TABLE businesses ADD COLUMN IF NOT EXISTS industry text NOT NULL DEFAULT 'CELULARES' CHECK (industry='CELULARES');
  CREATE TABLE IF NOT EXISTS users(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), business uuid REFERENCES businesses,
  email text UNIQUE NOT NULL, hash text NOT NULL, reset boolean NOT NULL DEFAULT true,
@@ -14,7 +15,9 @@ await db.transaction(async transaction=>{
  CHECK((role='ROOT')=(business IS NULL)),UNIQUE(business,id));
  CREATE TABLE IF NOT EXISTS sessions(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner uuid REFERENCES users NOT NULL,
- refresh text NOT NULL, expires timestamptz NOT NULL);
+ refresh text NOT NULL, expires timestamptz);
+ ALTER TABLE sessions ALTER COLUMN expires DROP NOT NULL;
+ CREATE INDEX IF NOT EXISTS sessions_refresh ON sessions(refresh);
  CREATE INDEX IF NOT EXISTS session_owner ON sessions(owner);
  CREATE TABLE IF NOT EXISTS audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor uuid REFERENCES users, action text, target uuid, created timestamptz DEFAULT now());
