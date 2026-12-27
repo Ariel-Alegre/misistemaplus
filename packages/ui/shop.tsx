@@ -18,6 +18,9 @@ const cents=(value:number)=>Math.round(value*100)
 type Branding={
  logo:ReactNode
  icons:Record<string,ReactNode>
+ descriptions:Record<string,string>
+ Navigation:ComponentType<{pages:string[],page:string,go:(key:string)=>void,icons:Record<string,ReactNode>,logo:ReactNode}>
+ Header:ComponentType<{email?:string,role:string,dark:boolean,setDark:(value:boolean)=>void,account:()=>void,logout:()=>void,menu:()=>void,wide:boolean,logo:ReactNode}>
  Dashboard:ComponentType<{state:State,role:string,go:(page:string)=>void}>
  Entry:ComponentType<{state:State,page:string}>
  EntryTitle:ComponentType<{page:string,icon:ReactNode}>
@@ -36,7 +39,8 @@ export function Shop({branding}:{branding?:Branding}={}){
  const [desktopReset,setDesktopReset]=useState(false)
  const reset=desktop?desktopReset:!!auth.session?.reset
  const [error,setError]=useState('')
- const [dark,setDark]=useState(false)
+ const [dark,setDark]=useState(()=>!!branding&&localStorage.getItem('msp-theme')==='dark')
+ useEffect(()=>{if(branding)localStorage.setItem('msp-theme',dark?'dark':'light')},[branding,dark])
  const [open,setOpen]=useState(false)
  const [register,setRegister]=useState(false)
  const [account,setAccount]=useState(false)
@@ -61,7 +65,14 @@ export function Shop({branding}:{branding?:Branding}={}){
  async function request(path:string,body?:object){
  const res=await auth.request(path,body)
  if(res.status===401){setState(undefined);auth.clear()}
- if(!res.ok)throw Error([409,413].includes(res.status)?(await res.json()).message:'Acceso u operación rechazados')
+ if(!res.ok){
+ const detail=await res.json().catch(()=>null)
+ if(detail?.fields&&register){
+ form.setFields(detail.fields)
+ form.scrollToField(detail.fields[0].name,{focus:true})
+ }
+ throw Error(detail?.message??(res.status===403?'No tenés permiso para esta operación.':res.status===401?'Volvé a ingresar para continuar.':res.status===400?'Revisá los datos del formulario.':'No se pudo guardar. Intentá nuevamente.'))
+ }
  return res.status===204?undefined:res.json()
  }
  async function run(action:()=>Promise<void>){
@@ -123,7 +134,9 @@ export function Shop({branding}:{branding?:Branding}={}){
  <Button type="primary" htmlType="submit" loading={busy}>{reset?'Guardar':'Ingresar'}</Button>
  </Form></Card></section></main>
  const actions:Record<string,string>={Inventario:'product',Clientes:'customer',Proveedores:'supplier',Ventas:'sale',Permutas:'trade',Reservas:'reserve',Reparaciones:'repair',Caja:'cash',Garantías:'warranty',Reportes:'costs'}
- const menu=<>{branding?.logo}<Menu selectedKeys={[page]} items={available.filter(key=>['Inicio','Inventario','Empleados','Catálogo'].includes(key)||can(role,actions[key])).map(key=>({key,label:key,icon:branding?.icons[key]}))} onClick={({key})=>go(key)}/></>
+ const pages=available.filter(key=>['Inicio','Inventario','Empleados','Catálogo'].includes(key)||can(role,actions[key]))
+ const menu=branding?<branding.Navigation pages={pages} page={page} go={go} icons={branding.icons} logo={branding.logo}/>:<Menu selectedKeys={[page]} items={pages.map(key=>({key,label:key}))} onClick={({key})=>go(key)}/>
+ const logout=()=>run(async()=>{setState(undefined);setStaff([]);setInitialPassword('');if(desktop)await desktop.logout();else await auth.logout()})
  const options=(items:{id:string,name:string}[])=>items.map(p=>({value:p.id,label:p.name}))
  const field=(name:string,label:string,control=<Input/>,required=true)=><Form.Item name={name} label={label} rules={[{required}]}>{control}</Form.Item>
  const amount=(name:string,label:string)=>field(name,label,<InputNumber min={0} precision={2} style={{width:'100%'}}/>)
@@ -137,6 +150,7 @@ export function Shop({branding}:{branding?:Branding}={}){
  const fields=page==='Inventario'?<>{field('name','Producto')}{field('category','Categoría')}{field('quantity','Cantidad',<InputNumber min={1} precision={0}/>)}{amount('cost','Costo')}{amount('price','Precio')}{currency}{field('barcode','Código de barras',<Input/>,false)}{select('kind','Tipo',['Accesorio','Celular'])}<Form.Item noStyle shouldUpdate>{({getFieldValue})=>getFieldValue('kind')==='Celular'?phone:null}</Form.Item></>:isSale?<>{page==='Permutas'?<>{product}<Form.Item name="quantity" hidden><InputNumber/></Form.Item></>:<Cart state={state} items/>}{customer}{currency}{amount('rate','Cotización USD')}{amount('discount','Descuento')}<Cart state={state}/>{page==='Permutas'&&<>{phone}{amount('valuation','Tasación')}{amount('repairs','Reparación estimada')}{amount('price','Precio de reventa')}</>}</>:page==='Reservas'?<>{product}{customer}{amount('deposit','Seña')}{field('until','Vencimiento',<Input type="date"/>)}</>:page==='Reparaciones'?<>{customer}{field('device','Equipo')}{field('problem','Problema')}{amount('cost','Costo')}{amount('price','Precio')}{amount('deposit','Seña')}{currency}</>:page==='Caja'?<>{select('direction','Movimiento',['Ingreso','Egreso'])}{amount('amount','Importe')}{currency}{field('method','Medio de pago')}{field('description','Concepto')}</>:<>{field('name','Nombre')}{field('phone','Teléfono')}{field('email','Correo',<Input/>,false)}</>
  function submit(v:Record<string,string|number>){
  const data={...v}
+ for(const key of Object.keys(data))if(data[key]===''||data[key]==null)delete data[key]
  for(const key of ['amount','deposit','price','cost','valuation','repairs','discount','paid'])if(key in data&&data[key]!=null)data[key]=cents(Number(data[key]))
  const device={brand:v.brand,model:v.model,imei:v.imei,imei2:v.imei2,condition:v.condition,storage:v.storage}
  if(page==='Inventario')Object.assign(data,{phone:v.kind==='Celular'?device:undefined})
@@ -144,7 +158,7 @@ export function Shop({branding}:{branding?:Branding}={}){
  const checkout=v as unknown as {items:{id:string,quantity:number}[],payments:{amount:number,method:string,currency:string}[]}
  Object.assign(data,{items:page==='Ventas'?checkout.items:[{id:v.product,quantity:1}],
  payments:checkout.payments.map(p=>({...p,amount:cents(p.amount)})),
- received:{name:v.brand+' '+v.model,category:'Celulares',quantity:1,phone:device,price:data.price,cost:0,currency:v.currency}})
+ received:{name:[v.brand,v.model].filter(Boolean).join(' ')||'Celular recibido',category:'Celulares',quantity:1,phone:device,price:data.price,cost:0,currency:v.currency}})
  }
  const types:Record<string,string>={Inventario:'product',Clientes:'customer',Proveedores:'supplier',Ventas:'sale',Permutas:'trade',Reservas:'reserve',Reparaciones:'repair',Caja:'cash',Garantías:'warranty',Reportes:'costs'}
  save({type:types[page],data} as Operation['command'],form.getFieldValue('photos')??[])
@@ -166,10 +180,9 @@ export function Shop({branding}:{branding?:Branding}={}){
  return <ConfigProvider theme={{algorithm:dark?theme.darkAlgorithm:theme.defaultAlgorithm,token:{colorPrimary:'#155df5',borderRadius:10,fontFamily:'"Segoe UI", Arial, sans-serif'}}}>
  <Layout className={branding?'web-shop'+(dark?' dark':''):undefined} style={{minHeight:'100vh'}}>{wide?<Layout.Sider width={branding?240:200} theme={dark?'dark':'light'} collapsible>{menu}</Layout.Sider>:<Drawer placement="left" width={270} open={open} onClose={()=>setOpen(false)}>{menu}</Drawer>}
  <Layout><Layout.Content style={{padding:20,minWidth:0}}>
- <Space wrap className="shop-bar">{!wide&&<Button onClick={()=>setOpen(true)}>Menú</Button>}{branding?(!wide&&branding.logo):title}<Button onClick={()=>setDark(!dark)}>{dark?'Claro':'Oscuro'}</Button>
- {!desktop&&role==='PROPIETARIO'&&<Button onClick={()=>{setError('');setAccount(true)}}>Mi cuenta</Button>}
+ {branding?<branding.Header email={auth.session?.email} role={role} dark={dark} setDark={setDark} wide={!!wide} logo={branding.logo} menu={()=>setOpen(true)} account={()=>{setError('');setAccount(true)}} logout={logout}/>:<Space wrap className="shop-bar">{!wide&&<Button onClick={()=>setOpen(true)}>Menú</Button>}{title}<Button onClick={()=>setDark(!dark)}>{dark?'Claro':'Oscuro'}</Button>
  {desktop&&<><Button onClick={()=>run(()=>desktop.backup())}>Copia</Button><Button onClick={()=>run(async()=>setState(await desktop.restore()))}>Restaurar</Button></>}
- <Button onClick={()=>run(async()=>{setState(undefined);setStaff([]);setInitialPassword('');if(desktop)await desktop.logout();else await auth.logout()})}>Salir</Button></Space>
+ <Button onClick={logout}>Salir</Button></Space>}
  <Modal className="account-dialog" title="Mi cuenta" open={account} footer={null} onCancel={()=>setAccount(false)} destroyOnHidden centered>
  <p className="account-email">{auth.session?.email}</p>
  {error&&<Alert type="error" message={error}/>}
@@ -181,8 +194,9 @@ export function Shop({branding}:{branding?:Branding}={}){
  <Form.Item label="Confirmar contraseña" name="confirmation" dependencies={['password']} rules={[{required:true},({getFieldValue})=>({validator:(_,value)=>value===getFieldValue('password')?Promise.resolve():Promise.reject(new Error('Las contraseñas no coinciden'))})]}><Input.Password autoComplete="new-password"/></Form.Item>
  <div className="entry-actions"><Button onClick={()=>setAccount(false)}>Cancelar</Button><Button type="primary" htmlType="submit" loading={busy}>Cambiar contraseña</Button></div>
  </Form></Modal>
- <div className="shop-heading"><Typography.Title level={2}><span aria-hidden="true">{branding?.icons[page]}</span>{page}</Typography.Title>
- {branding&&page!=='Reportes'&&can(role,actions[page])&&<Button type="primary" onClick={()=>setRegister(true)}>Registrar</Button>}</div>{alert}
+ <div className="shop-heading"><div><Typography.Title level={2}><span aria-hidden="true">{branding?.icons[page]}</span>{page}</Typography.Title>
+ {branding&&<p>{branding.descriptions[page]}</p>}</div>
+ {branding&&page!=='Reportes'&&can(role,actions[page])&&<Button type="primary" onClick={()=>{setError('');setRegister(true)}}>Registrar</Button>}</div>{!register&&!account&&alert}
  {page==='Inicio'&&desktop&&<Card title="Copias automáticas">
  <Button onClick={()=>run(async()=>setCopies(await desktop.backups()))}>Configuración e historial</Button>
  {copies&&<><p>{copies.folder}</p><Select value={copies.hours} onChange={hours=>run(async()=>setCopies(await desktop.backups(hours)))} options={[0,1,6,12,24,168].map(value=>({value,label:value?'Cada '+value+' horas':'Desactivadas'}))}/>

@@ -21,10 +21,10 @@ export function PhotoPicker({value=[],onChange,limit=5}:{value?:File[],onChange?
  if(files.some(f=>!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>5*1024*1024||!f.size))return setError('Elegí imágenes JPG, PNG o WebP de hasta 5 MB.')
  onChange?.([...value,...files])
  }
- return <div className="photo-picker">
+ return <div className={'photo-picker'+(error?' invalid':'')}>
  <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp" multiple onChange={e=>{choose(Array.from(e.target.files??[]));e.target.value=''}}/>
  <div className="photo-grid">{value.map((file,i)=><Preview key={i} file={file} remove={()=>onChange?.(value.filter((_,index)=>index!==i))}/>)}
- {value.length<limit&&<Button className="photo-add" type="dashed" onClick={()=>input.current?.click()} icon={<CameraOutlined/>}>Agregar fotos</Button>}</div>
+ {value.length<limit&&<Button className="photo-add" aria-invalid={!!error} type="dashed" onClick={()=>input.current?.click()} icon={<CameraOutlined/>}>Agregar fotos</Button>}</div>
  <small>JPG, PNG o WebP · Hasta 5 MB por foto · {value.length} de {limit}</small>
  {error&&<Alert type="error" message={error}/>}
  </div>

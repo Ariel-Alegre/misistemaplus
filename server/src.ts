@@ -327,6 +327,13 @@ app.post('/shop',upload,async(req,res)=>{
 app.use((err:Error,_req:express.Request,res:express.Response,next:express.NextFunction)=>{
  if(res.headersSent)return next(err)
  if(err instanceof Conflict)return res.status(409).json({message:err.message})
+ if(err instanceof z.ZodError&&_req.path==='/shop'){
+ const fields=err.issues.filter(issue=>issue.path[0]==='command'&&issue.path[1]==='data').map(issue=>{
+ const name=issue.path.slice(2).filter(k=>k!=='phone'&&k!=='received')
+ return {name,errors:[name.includes('imei')||name.includes('imei2')?'Ingresá 15 dígitos.':'Revisá este dato.']}
+ })
+ return res.status(400).json({message:'Revisá los datos del formulario.',fields})
+ }
  if(err.name==='MulterError')return res.status(413).json({message:'Hasta 5 fotos de 5 MB cada una.'})
  if(err instanceof SyntaxError)return res.sendStatus(400)
  res.sendStatus(err instanceof z.ZodError?400:err.name==='SequelizeUniqueConstraintError'?409:500)

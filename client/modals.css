@@ -19,8 +19,24 @@
  .entry-dialog .ant-modal-body,.account-dialog .ant-modal-body,.document-dialog .ant-modal-body {
   padding:22px 24px 0; max-height:calc(100dvh - 140px); overflow-y:auto; overscroll-behavior:contain;
  }
- .entry-group+.entry-group { margin-top:22px; padding-top:20px; border-top:1px solid var(--line); }
- .entry-group h3 { margin:0 0 15px; font-size:15px; letter-spacing:-.2px; font-weight:650; }
+ .entry-title small { display:block; font-size:12px; font-weight:400; letter-spacing:0; color:var(--muted); margin-top:3px; }
+ .entry-dialog .ant-modal-body,.account-dialog .ant-modal-body { background:var(--soft); scroll-padding-block:16px 85px; }
+ .entry-group,.account-dialog .ant-form { background:var(--surface); padding:20px; border:1px solid var(--line); border-radius:14px; }
+ .entry-group+.entry-group { margin-top:16px; }
+ .entry-group h3 { display:flex; align-items:center; gap:10px; margin:0 0 18px; font-size:15px; letter-spacing:-.2px; font-weight:650; }
+ .entry-group h3>span { display:grid; place-items:center; width:30px; height:30px; color:var(--accent); background:var(--soft); border-radius:9px; }
+ .entry-dialog .barcode-row { display:flex; align-items:flex-start; width:100%; gap:10px; }
+ .entry-dialog .barcode-row .ant-form-item { flex:1; }
+ .entry-dialog .barcode-row button { margin-top:27px; height:42px; color:var(--accent); border-color:var(--line); background:var(--soft); }
+ .entry-dialog .barcode-row .ant-input { border-radius:10px; }
+ .entry-dialog .entry-summary { background:var(--surface); border:1px solid var(--line); }
+ .entry-dialog .ant-form-item-has-error :is(.ant-input,.ant-input-number,.ant-select-selector,.ant-input-affix-wrapper,.photo-add),
+ .account-dialog .ant-form-item-has-error .ant-input-affix-wrapper,
+ .photo-picker.invalid .photo-add,.web-shop .ant-form-item-has-error :is(.ant-input,.ant-select-selector) {
+  border-color:#d93646!important; box-shadow:0 0 0 2px #d9364612;
+ }
+ .entry-dialog .ant-form-item-explain-error,.account-dialog .ant-form-item-explain-error { color:#c62b3e; }
+ .account-dialog .ant-form .entry-actions { margin:12px 0 0; padding:16px 0 0; position:static; }
  .entry-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 18px; }
  .entry-grid .full { grid-column:1/-1; }
  .entry-dialog .ant-form-item { margin-bottom:0; min-width:0; }
@@ -61,6 +77,12 @@
  .ant-modal:is(.entry-dialog,.account-dialog,.document-dialog) .ant-modal-close { top:16px; right:12px; }
  .ant-modal:is(.entry-dialog,.account-dialog,.document-dialog) .ant-modal-body { padding:16px 17px 0; max-height:calc(100dvh - 105px); }
  .entry-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
+ .entry-group,.account-dialog .ant-form { padding:15px; }
+ .entry-dialog .barcode-row { gap:6px; }
+ .entry-dialog .barcode-row button { padding-inline:8px; font-size:12px; }
+ .entry-dialog .barcode-row button .anticon { display:none; }
+ .entry-dialog .barcode-row .ant-form-item-label label { font-size:12px; height:auto; }
+ .entry-dialog .barcode-row button { margin-top:26px; }
  .entry-dialog .cart-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
  .entry-dialog .cart-items .ant-space-item:first-child { grid-column:1/-1; }
  .entry-summary { grid-template-columns:1fr; gap:10px; }

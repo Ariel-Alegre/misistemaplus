@@ -3,12 +3,24 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {receiptLines,receiptPDF} from '../packages/ui/receipt'
 import {PDFDocument} from 'pdf-lib'
-import {apply,empty,operation} from '../packages/modules/celulares/index'
+import {apply,empty,operation,generateBarcode} from '../packages/modules/celulares/index'
 const customer=randomUUID(),product=randomUUID()
 const device={name:'Equipo',category:'Celulares',price:20000,cost:10000,currency:'ARS',quantity:1,phone:{brand:'Demo',model:'1',imei:'123456789012345',condition:'Usado'}}
 const run=(state:ReturnType<typeof empty>,type:string,data:object,id=randomUUID())=>apply(state,operation.parse({id,command:{type,data}}))
 const base=run(run(empty(),'customer',{name:'Ana',phone:'123'},customer),'product',device,product)
 const sale={customer,items:[{id:product,quantity:1}],rate:1000,currency:'ARS',payments:[{currency:'ARS',amount:15000,method:'Efectivo'}]}
+test('Celulares sin IMEI y códigos internos únicos',()=>{
+ const barcode=generateBarcode([])
+ assert.match(barcode,/^2\d{12}$/)
+ assert.equal(Array.from(barcode).reduce((sum,n,i)=>sum+Number(n)*(i%2?3:1),0)%10,0)
+ const item={name:'Equipo',phone:{imei:'',imei2:''},price:1000,quantity:1,currency:'ARS'}
+ const stock=run(empty(),'product',{...item,barcode})
+ assert.equal(stock.products[0].phone?.imei,undefined)
+ assert.equal(run(stock,'product',item).products.length,2)
+ assert.throws(()=>run(stock,'product',{...item,barcode}),/código de barras/)
+ assert.throws(()=>run(stock,'product',{...item,phone:{imei:'123'}}))
+ assert.equal(run(empty(),'customer',{name:'Ana',phone:'',email:''}).customers[0].phone,undefined)
+})
 test('Venta mixta y comprobante histórico',async()=>{
  const accessory=randomUUID()
  const stock=run(base,'product',{name:'Funda',category:'Accesorios',quantity:3,price:40000,cost:20000,currency:'ARS'},accessory)

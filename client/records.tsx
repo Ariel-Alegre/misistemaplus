@@ -38,7 +38,7 @@ export function records(page:string,state:State,role:string){
  return status(label.charAt(0).toUpperCase()+label.slice(1),color)
  }
  if(typeof value==='number'&&key!=='quantity')return <span className={value<0?'negative':key==='amount'?'positive':''}>{formatMoney(value,'currency' in row?String(row.currency):'ARS')}</span>
- if(key==='phone')return <Typography.Text copyable>{text(value)}</Typography.Text>
+ if(key==='phone'&&value)return <Typography.Text copyable>{text(value)}</Typography.Text>
  return text(value)
  }
  }))

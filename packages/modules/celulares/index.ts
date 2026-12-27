@@ -3,14 +3,26 @@ const text=z.string().trim().min(1).max(200)
 const money=z.number().int().min(0).max(100000000000)
 const currency=z.enum(['ARS','USD'])
 const id=z.string().uuid()
+const optionalText=z.string().trim().max(200).transform(v=>v||undefined).optional()
+const imei=z.string().trim().regex(/^\d{15}$/).optional().or(z.literal('').transform(()=>undefined))
+const email=z.string().trim().email().optional().or(z.literal('').transform(()=>undefined))
+export function generateBarcode(used:string[]){
+ let code:string
+ do{
+ const digits='2'+Array.from(crypto.getRandomValues(new Uint8Array(11)),n=>n%10).join('')
+ const sum=Array.from(digits).reduce((total,digit,i)=>total+Number(digit)*(i%2?3:1),0)
+ code=digits+((10-sum%10)%10)
+ }while(used.includes(code))
+ return code
+}
 const phone=z.object({
- brand:text,model:text,imei:z.string().regex(/^\d{15}$/),imei2:z.string().regex(/^\d{15}$/).optional(),
- condition:z.enum(['Nuevo','Usado','Reacondicionado']),storage:text.optional(),ram:text.optional(),
+ brand:optionalText,model:optionalText,imei,imei2:imei,
+ condition:z.enum(['Nuevo','Usado','Reacondicionado']).optional(),storage:optionalText,ram:text.optional(),
  color:text.optional(),serial:text.optional(),battery:z.number().int().min(0).max(100).optional(),
  checklist:z.record(z.boolean()).optional()
 })
-const product=z.object({name:text,price:money,cost:money,currency,category:text,sku:text.optional(),
- barcode:text.optional(),minimum:money.default(0),quantity:z.number().int().min(1).max(10000),phone:phone.optional()})
+const product=z.object({name:text,price:money,cost:money.default(0),currency,category:optionalText,sku:text.optional(),
+ barcode:optionalText,minimum:money.default(0),quantity:z.number().int().min(1).max(10000),phone:phone.optional()})
 const payment=z.object({amount:money,method:text,currency})
 const sale=z.object({items:z.array(z.object({id,quantity:z.number().int().min(1).max(10000)})).min(1).max(100),
  customer:id.optional(),discount:money.default(0),rate:z.number().positive().max(1000000),
@@ -18,8 +30,8 @@ const sale=z.object({items:z.array(z.object({id,quantity:z.number().int().min(1)
 export const command=z.discriminatedUnion('type',[
  z.object({type:z.literal('catalog'),data:z.object({enabled:z.boolean(),slug:z.string().regex(/^[a-z0-9-]{3,64}$/),whatsapp:z.string().regex(/^\d{8,15}$/),products:z.array(id),prices:z.boolean()})}),
  z.object({type:z.literal('product'),data:product.extend({supplier:id.optional(),paid:money.optional()})}),
- z.object({type:z.literal('customer'),data:z.object({name:text,phone:text,email:z.string().email().optional(),notes:text.optional()})}),
- z.object({type:z.literal('supplier'),data:z.object({name:text,phone:text,email:z.string().email().optional()})}),
+ z.object({type:z.literal('customer'),data:z.object({name:text,phone:optionalText,email,notes:text.optional()})}),
+ z.object({type:z.literal('supplier'),data:z.object({name:text,phone:optionalText,email})}),
  z.object({type:z.literal('sale'),data:sale}),
  z.object({type:z.literal('trade'),data:sale.extend({received:product,valuation:money,repairs:money})}),
  z.object({type:z.literal('reserve'),data:z.object({product:id,customer:id,deposit:money,until:z.string().date()})}),
@@ -42,7 +54,7 @@ export type State={
  catalog?:z.infer<typeof command.options[0]['shape']['data']>,
  purchases?:{id:string,supplier:string,product:string,cost:number,paid:number,balance:number,currency:string,date:string}[],
  products:Product[],customers:(z.infer<typeof command.options[2]['shape']['data']>&{id:string})[],
- suppliers:{id:string,name:string,phone:string}[],sales:Sale[],cash:Payment[],
+ suppliers:{id:string,name:string,phone?:string}[],sales:Sale[],cash:Payment[],
  reservations:{id:string,product:string,customer:string,deposit:number,until:string,active:boolean}[],
  repairs:{id:string,customer:string,device:string,problem:string,price:number,cost:number,deposit:number,currency:string,status:string,photos?:string[]}[],
  movements:{id:string,product:string,change:number,date:string}[]
@@ -56,12 +68,13 @@ export function apply(state:State,op:Operation,date=new Date().toISOString()){
  const {id,command:cmd}=op
  const s=structuredClone(state)
  function addProduct(data:z.infer<typeof product>,key:string){
+ check(!data.barcode||!s.products.some(p=>p.barcode===data.barcode),'El código de barras ya está registrado.')
  if(data.phone){
  check(data.quantity===1,'Cada celular se registra por separado')
  const identifiers=[data.phone.imei,data.phone.imei2].filter(Boolean)
  check(new Set(identifiers).size===identifiers.length&&!s.products.some(p=>p.phone&&identifiers.some(x=>x===p.phone?.imei||x===p.phone?.imei2)),'IMEI duplicado')
  }
- s.products.push({...data,id:key,created:date})
+ s.products.push({...data,category:data.category??(data.phone?'Celulares':'Accesorios'),id:key,created:date})
  s.movements.push({id,product:key,change:data.quantity,date})
  }
  function customer(key:string){check(s.customers.some(c=>c.id===key),'Cliente inexistente')}
