@@ -1,0 +1,16 @@
+{
+  "name": "server",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "tsx watch src.ts",
+    "build": "esbuild src.ts --bundle --platform=node --packages=external --format=esm --outfile=dist/server.js",
+    "start": "node dist/server.js",
+    "bootstrap": "tsx bootstrap.ts",
+    "local": "node local-db.mjs",
+    "stop:local": "node local-db.mjs stop",
+    "migrate": "tsx migrate.ts",
+    "seed": "tsx seed.ts"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "client-desktop",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "start": "node start.mjs",
+    "dev": "npm run build && npm start",
+    "build": "vite build && node build.mjs",
+    "dist": "electron-builder --win nsis"
+  },
+  "main": "dist/main.cjs",
+  "author": "Elaritech",
+  "build": {
+    "directories": {"output":"release"},
+    "compression":"store",
+    "appId": "com.elaritech.misistemaplus",
+    "productName": "MiSistemaPlus Desktop",
+    "files": [
+      "dist/**/*"
+    ],
+    "nsis": {
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "express": "^5.3.0",
+    "bcryptjs": "^3.0.3",
+    "socket.io-client": "^4.8.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "electron": "39.8.10",
+    "electron-builder": "^26.18.0"
+  }
+}

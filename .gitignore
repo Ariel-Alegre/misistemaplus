@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+dist/
+release/
+.local-postgres/
+.next/
+uploads/
+*.tsbuildinfo
+*.exe
