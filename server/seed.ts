@@ -12,7 +12,7 @@ await db.transaction(async transaction=>{
  if(users.length)continue
  const business=randomUUID()
  await db.query("INSERT INTO businesses(id,name,mode,license) VALUES($1,$2,$3,'permanent')",{bind:[business,'Demo '+mode,mode],transaction})
- await db.query("INSERT INTO users(email,hash,role,business) VALUES($1,$2,'PROPIETARIO',$3)",{bind:[email,hash,business],transaction})
+ await db.query("INSERT INTO users(email,hash,role,business,reset) VALUES($1,$2,'PROPIETARIO',$3,false)",{bind:[email,hash,business],transaction})
  if(mode==='Desktop')continue
  let state=empty()
  function add(type:string,data:object){

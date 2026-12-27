@@ -13,11 +13,11 @@ Usar Node 22.14 y npm 11. Ejecutar desde la raíz:
 1. `npm ci`. En una copia nueva, copiar los cuatro archivos .env.example a .env dentro de sus respectivas carpetas.
 2. `npm run setup` genera secretos, credenciales iniciales y claves Ed25519 de desarrollo. Consultar ROOT_EMAIL y ROOT_PASSWORD en server/.env. El primer acceso exige cambiar la contraseña.
 3. En Windows con PostgreSQL 17, `npm run db:local` crea una instancia de desarrollo en el puerto 55433 y configura DATABASE_URL si conserva el valor inicial. Para detenerla usar `npm run db:stop`. También se puede usar Docker Compose en el puerto 5432 o una instancia existente con su propia URL.
-4. `npm run db:migrate` crea las tablas y planes. `npm run db:seed` crea el administrador y las cuentas cloud@misistemaplus.test y desktop@misistemaplus.test en desarrollo. Las tres usan inicialmente ROOT_PASSWORD y exigen cambiarla. El seeder no restablece contraseñas existentes.
+4. `npm run db:migrate` crea las tablas y planes. `npm run db:seed` crea el administrador y las cuentas cloud@misistemaplus.test y desktop@misistemaplus.test en desarrollo. Las tres usan inicialmente ROOT_PASSWORD. El administrador raíz debe cambiarla al ingresar por primera vez. Los propietarios ingresan directamente. El seeder no restablece contraseñas existentes.
 5. Ejecutar `npm run dev:server` y `npm run dev:admin` en terminales distintas. Abrir http://localhost:3000 y comprobar http://localhost:3001/health.
 6. Ejecutar `npm run lint`, `npm run typecheck`, `npm test`, `npm run build -w server` y `npm run build -w admin-root`.
 
-Los precios iniciales y días de prueba se almacenan en plans. JWT_ACCESS_EXPIRES_IN y JWT_REFRESH_EXPIRES_IN controlan los plazos de acceso y sesión. Los valores iniciales son 15 minutos y siete días. La interfaz actual requiere volver a ingresar al vencer el acceso.
+Los precios iniciales y días de prueba se almacenan en plans. JWT_ACCESS_EXPIRES_IN controla los tokens de acceso (15 minutos por defecto). JWT_REFRESH_EXPIRES_IN se aplica a sesiones temporales. Web y Admin Root usan cookies HttpOnly, Secure y Partitioned renovadas al recuperar la sesión. Desktop conserva la sesión cifrada con safeStorage. Las sesiones persistentes se revocan al cerrar sesión, cambiar la contraseña o retirar el acceso. Antes de actualizar los clientes ejecutar la migración para admitir sesiones sin vencimiento. En la web se requiere HTTPS o localhost y un navegador que acepte las cookies.
 
 ## Clientes y verificaciones
 
@@ -29,7 +29,7 @@ Ejecutar `npm run dev:client` para la web y `npm run dev:desktop` para Electron.
 
 ## Producción
 
-Configurar Railway desde la raíz con railway.toml, PostgreSQL, secretos independientes y claves Ed25519 en archivos secretos. Ejecutar `npm run bootstrap -w server` una vez tras migrar. Usar api.misistemaplus.com con HTTPS, CORS restringido a app.misistemaplus.com y root.misistemaplus.com y Socket.IO sobre WSS. Publicar client/dist con redirección de rutas a index.html. Admin Root requiere un proceso Next.js. Configurar las variables públicas antes de compilar.
+Configurar Railway desde la raíz con railway.toml, PostgreSQL, secretos independientes y claves Ed25519 en archivos secretos. Ejecutar `npm run bootstrap -w server` una vez tras migrar. Usar https://misistemaplus-production.up.railway.app para API y Socket.IO, con CORS restringido a app.misistemaplus.com y root.misistemaplus.com. Publicar client/dist con redirección de rutas a index.html. Admin Root requiere un proceso Next.js. Configurar las variables públicas antes de compilar.
 
 Programar respaldos de PostgreSQL con pg_dump en formato personalizado y almacenamiento externo cifrado. Probar pg_restore en una base aislada antes de recuperar producción. Para imágenes se necesita almacenamiento persistente externo y una política de respaldo independiente.
 

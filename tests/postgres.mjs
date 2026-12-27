@@ -12,7 +12,7 @@ writeFileSync(join(dir,'pw'),pw)
 run('initdb','-D',data,'-U','postgres','-A','scram-sha-256','--pwfile='+join(dir,'pw'),'-E','UTF8','--locale=C')
 run('pg_ctl','-D',data,'-l',join(dir,'log'),'-o','-p 55432 -h 127.0.0.1','-w','start')
 try{
- const env={...process.env,DATABASE_URL:'postgresql://postgres:'+pw+'@127.0.0.1:55432/postgres',PORT:'3301',CORS_ORIGINS:'http://localhost:5174'}
+ const env={...process.env,DATABASE_URL:'postgresql://postgres:'+pw+'@127.0.0.1:55432/postgres',PORT:'3301',CORS_ORIGINS:'http://localhost:5174',STORAGE_DRIVER:'local',STORAGE_PATH:join(dir,'uploads'),AWS_S3_BUCKET_NAME:''}
  for(const script of ['migrate.ts','seed.ts','../tests/integration.ts']){
  execFileSync(process.execPath,['--import','tsx',script],{cwd:'server',env,stdio:'inherit'})
  }

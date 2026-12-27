@@ -18,33 +18,32 @@ try{
  const response=await admin.request.post(api+'/root/businesses',{headers,data:{name:'Prueba web',mode:'Cloud',license:'trial',email}})
  assert.equal(response.status(),201)
  const account=await response.json()
- const password=randomUUID()
+ const password=account.password
  const pages=[]
- for(const initial of [true,false]){
+ for(let index=0;index<2;index++){
  const page=await browser.newPage({viewport:{width:390,height:844}})
  page.setDefaultTimeout(30000)
  page.on('response',response=>{if(response.url().startsWith(api))console.log(new URL(response.url()).pathname,response.status())})
  page.on('pageerror',error=>console.error(error.message))
  await page.goto(url)
  await page.locator('input').first().fill(email)
- await page.locator('input[type=password]').fill(initial?account.password:password)
- await page.getByRole('button',{name:'Ingresar'}).click()
- if(initial){
- await page.getByText(/contraseña inicial/i).first().waitFor()
- await page.locator('input[type=password]').fill(password)
- await page.getByRole('button',{name:'Guardar'}).click()
- await page.getByRole('button',{name:'Ingresar'}).waitFor()
- await page.locator('input').first().fill(email)
  await page.locator('input[type=password]').fill(password)
  await page.getByRole('button',{name:'Ingresar'}).click()
- }
  await page.getByText('Unidades').waitFor().catch(async error=>{console.log(await page.locator('body').innerText());throw error})
  pages.push(page)
  }
  const [first,second]=pages
+ await first.reload()
+ await first.getByText('Unidades').waitFor()
+ await second.reload()
+ await second.getByText('Unidades').waitFor()
+ console.log('Sesiones recuperadas tras recargar')
  await second.getByRole('button',{name:'Menú'}).click()
  await second.getByText('Garantías',{exact:true}).last().click()
+ await second.getByRole('button',{name:'Registrar',exact:true}).click()
  await second.getByText('Condiciones',{exact:true}).first().waitFor()
+ await second.getByRole('button',{name:'Cancelar'}).click()
+ await second.getByRole('dialog').waitFor({state:'hidden'})
  await second.getByRole('button',{name:'Menú'}).click()
  await second.getByText('Reportes',{exact:true}).last().click()
  await second.getByText('Facturación',{exact:true}).waitFor()
@@ -60,7 +59,11 @@ try{
  await first.getByText('Funda').waitFor()
  const sale=await first.request.post(api+'/shop',{headers:owner,data:{id:randomUUID(),command:{type:'sale',data:{items:[{id,quantity:1}],currency:'ARS',rate:1000,payments:[{amount:5000,method:'Efectivo',currency:'ARS'}]}}}})
  assert.equal(sale.status(),200)
- await second.getByText('50',{exact:true}).first().waitFor()
- console.log('Acceso, cambio de contraseña y sincronización de venta verificados')
+ await second.locator('.summary-card').filter({hasText:'Ventas de hoy'}).getByText(/\$\s*50/).waitFor()
+ console.log('Acceso directo y sincronización de venta verificados')
+ await first.getByRole('button',{name:'Salir'}).click()
+ await first.getByRole('button',{name:'Ingresar'}).waitFor()
+ await first.reload()
+ await first.getByRole('button',{name:'Ingresar'}).waitFor()
  await admin.request.patch(api+'/root/businesses/'+account.id,{headers,data:{active:false}})
 }finally{await browser.close()}

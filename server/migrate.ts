@@ -13,6 +13,7 @@ await db.transaction(async transaction=>{
  email text UNIQUE NOT NULL, hash text NOT NULL, reset boolean NOT NULL DEFAULT true,
  role text NOT NULL CHECK(role IN ('ROOT','PROPIETARIO','ADMINISTRADOR','VENDEDOR','TECNICO','CAJERO')),
  CHECK((role='ROOT')=(business IS NULL)),UNIQUE(business,id));
+ UPDATE users SET reset=false WHERE role='PROPIETARIO' AND reset=true;
  CREATE TABLE IF NOT EXISTS sessions(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner uuid REFERENCES users NOT NULL,
  refresh text NOT NULL, expires timestamptz);

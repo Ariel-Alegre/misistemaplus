@@ -34,7 +34,7 @@ export const command=z.discriminatedUnion('type',[
 ])
 export const operation=z.object({id,command})
 export type Operation=z.infer<typeof operation>
-type Product=z.infer<typeof product>&{id:string,created:string,reserved?:boolean}
+type Product=z.infer<typeof product>&{id:string,created:string,reserved?:boolean,photos?:string[]}
 type Payment=z.infer<typeof payment>&{id:string,description:string,date:string}
 type Sale=z.infer<typeof sale>&{id:string,date:string,total:number,balance:number,profit:number,trade?:boolean,returned?:string,deposits?:z.infer<typeof payment>[],lines?:{name:string,quantity:number,price:number,currency:string}[]}
 export type State={
@@ -44,7 +44,7 @@ export type State={
  products:Product[],customers:(z.infer<typeof command.options[2]['shape']['data']>&{id:string})[],
  suppliers:{id:string,name:string,phone:string}[],sales:Sale[],cash:Payment[],
  reservations:{id:string,product:string,customer:string,deposit:number,until:string,active:boolean}[],
- repairs:{id:string,customer:string,device:string,problem:string,price:number,cost:number,deposit:number,currency:string,status:string}[],
+ repairs:{id:string,customer:string,device:string,problem:string,price:number,cost:number,deposit:number,currency:string,status:string,photos?:string[]}[],
  movements:{id:string,product:string,change:number,date:string}[]
 }
 export const empty=():State=>({products:[],customers:[],suppliers:[],sales:[],cash:[],reservations:[],repairs:[],movements:[]})

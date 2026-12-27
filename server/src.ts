@@ -13,6 +13,7 @@ import {apply,empty,operation,Conflict,State} from '../packages/modules/celulare
 import {sign} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {can,roles} from '../packages/shared/index'
+import {upload,prepare,putPhoto,getPhoto,removePhoto} from './photos'
 const app=express()
 if(process.env.NODE_ENV==='production')app.set('trust proxy',1)
 const http=createServer(app)
@@ -89,17 +90,28 @@ app.post('/license/validate',async(req,res)=>{
  const next=JSON.stringify({...record,device,business,user})
  res.json({payload:next,signature:sign(null,Buffer.from(next),readFileSync(config.LICENSE_PRIVATE_KEY_PATH)).toString('base64')})
 })
-app.get('/store/:slug',async(req,res)=>{
- const slug=z.string().regex(/^[a-z0-9-]{3,64}$/).parse(req.params.slug)
- const [result]=await rows<{name:string,data:State}>(`SELECT b.name,c.data FROM commercial c JOIN businesses b ON b.id=c.business
+async function publicStore(slug:string){
+ const [result]=await rows<{business:string,name:string,data:State}>(`SELECT b.id business,b.name,c.data FROM commercial c JOIN businesses b ON b.id=c.business
  WHERE b.mode='Cloud' AND b.active AND (b.expires IS NULL OR b.expires>now())
  AND data->'catalog'->>'slug'=$1 AND data->'catalog'->>'enabled'='true'`,slug)
- if(!result)return res.sendStatus(404)
+ if(!result)return
  const {catalog,products}=result.data
- res.json({name:result.name,whatsapp:catalog!.whatsapp,products:products.filter(p=>p.quantity>0&&!p.reserved&&catalog!.products.includes(p.id)).map(p=>({
+ return {business:result.business,name:result.name,whatsapp:catalog!.whatsapp,products:products.filter(p=>p.quantity>0&&!p.reserved&&catalog!.products.includes(p.id)).map(p=>({
+ photos:p.photos,
  name:p.name,brand:p.phone?.brand,model:p.phone?.model,condition:p.phone?.condition,storage:p.phone?.storage,
  price:catalog!.prices?p.price:undefined,currency:catalog!.prices?p.currency:undefined
- }))})
+ }))}
+}
+app.get('/store/:slug',async(req,res)=>{
+ const result=await publicStore(req.params.slug)
+ if(!result)return res.sendStatus(404)
+ res.json({name:result.name,whatsapp:result.whatsapp,products:result.products})
+})
+app.get('/store/:slug/photos/:id',async(req,res)=>{
+ const result=await publicStore(req.params.slug)
+ const id=z.string().uuid().parse(req.params.id)
+ if(!result||!result.products.some(p=>p.photos?.includes(id)))return res.sendStatus(404)
+ res.set('Cache-Control','no-store').set('Cross-Origin-Resource-Policy','cross-origin').type('image/webp').send(await getPhoto(result.business,id))
 })
 app.post('/auth/logout',async(req,res)=>{
  const client=browser.optional().parse(req.body?.client)
@@ -169,7 +181,7 @@ app.post('/root/businesses/:id/manage',async(req,res)=>{
  if(!business.length)throw new Conflict('Negocio inexistente')
  if(action==='renew')await query(`UPDATE businesses b SET expires=greatest(now(),expires)+CASE WHEN license='trial' THEN p.days*interval '1 day' ELSE interval '1 month' END FROM plans p WHERE p.mode=b.mode AND b.id=$1 AND b.license<>'permanent'`,id)
  if(action==='device')await query('UPDATE devices SET enabled=false WHERE business=$1',id)
- if(action==='password')await query("UPDATE users SET hash=$1,reset=true WHERE business=$2 AND role='PROPIETARIO'",await bcrypt.hash(password,12),id)
+ if(action==='password')await query("UPDATE users SET hash=$1,reset=false WHERE business=$2 AND role='PROPIETARIO'",await bcrypt.hash(password,12),id)
  if(action!=='renew')await query('DELETE FROM sessions WHERE owner IN (SELECT id FROM users WHERE business=$1)',id)
  await query('INSERT INTO audit(actor,action,target) VALUES($1,$2,$3)',res.locals.user.id,action,id)
  })
@@ -189,7 +201,7 @@ app.post('/root/businesses',async(req,res)=>{
  const id=await db.transaction(async transaction=>{
  const [data]=await db.query(`INSERT INTO businesses(name,mode,license,expires,industry) SELECT $1,mode,$3,CASE WHEN $3='trial' THEN now()+days*interval '1 day' WHEN $3='monthly' THEN now()+interval '1 month' END,$4 FROM plans WHERE mode=$2 RETURNING id`,{bind:[body.name,body.mode,body.license,body.industry],transaction})
  const id=(data[0] as {id:string}).id
- await db.query("INSERT INTO users(email,hash,role,business) VALUES($1,$2,'PROPIETARIO',$3)",{bind:[body.email.toLowerCase(),await bcrypt.hash(password,12),id],transaction})
+ await db.query("INSERT INTO users(email,hash,role,business,reset) VALUES($1,$2,'PROPIETARIO',$3,false)",{bind:[body.email.toLowerCase(),await bcrypt.hash(password,12),id],transaction})
  await db.query("INSERT INTO audit(actor,action,target) VALUES($1,'create',$2)",{bind:[res.locals.user.id,id],transaction})
  return id
  })
@@ -264,10 +276,25 @@ app.get('/shop',async(_,res)=>{
  const [record]=await rows<{data:State}>('SELECT data FROM commercial WHERE business=$1',res.locals.user.business)
  res.json(visible(record?.data??empty(),res.locals.user))
 })
-app.post('/shop',async(req,res)=>{
- const op=operation.parse(req.body)
+app.get('/shop/photos/:id',async(req,res)=>{
  const user:User=res.locals.user
- if(!can(user.role,op.command.type))return res.sendStatus(403)
+ const id=z.string().uuid().parse(req.params.id)
+ const [record]=await rows<{data:State}>('SELECT data FROM commercial WHERE business=$1',user.business)
+ const state=visible(record?.data??empty(),user)
+ if(![...state.products,...state.repairs].some(p=>p.photos?.includes(id)))return res.sendStatus(404)
+ res.set('Cache-Control','private, no-store').type('image/webp').send(await getPhoto(user.business!,id))
+})
+app.post('/shop',upload,async(req,res)=>{
+ const multipart=!!req.is('multipart/form-data')
+ const input=multipart?JSON.parse(req.body.operation):req.body
+ const existing=input?.command?.type==='photos'
+ const op=existing?z.object({id:z.string().uuid(),command:z.object({type:z.literal('photos'),data:z.object({target:z.string().uuid(),kind:z.enum(['product','repair'])})})}).parse(input):operation.parse(input)
+ const user:User=res.locals.user
+ const permission=op.command.type==='photos'?op.command.data.kind:op.command.type
+ if(!can(user.role,permission))return res.sendStatus(403)
+ const files=await prepare((req.files as Express.Multer.File[]|undefined)??[])
+ if(files.length&&!['product','trade','repair'].includes(permission)||existing&&!files.length)return res.sendStatus(400)
+ const stored:string[]=[]
  const result=await db.transaction(async transaction=>{
  const query=(sql:string,...bind:unknown[])=>db.query(sql,{bind,transaction})
  const [active]=await query('SELECT id FROM businesses WHERE id=$1 AND active AND (expires IS NULL OR expires>now()) FOR UPDATE',user.business)
@@ -276,9 +303,23 @@ app.post('/shop',async(req,res)=>{
  const [records]=await query('SELECT data FROM commercial WHERE business=$1',user.business)
  const current=(records[0] as {data:State}|undefined)?.data??empty()
  if(!inserted.length)return current
- const updated=apply(current,op)
+ const updated=op.command.type==='photos'?structuredClone(current):apply(current,operation.parse(input))
+ if(files.length){
+ const targetId=op.command.type==='photos'?op.command.data.target:op.id
+ const target=(permission==='repair'?updated.repairs:updated.products).find(p=>p.id===targetId)
+ if(!target)throw new Conflict('Registro inexistente')
+ if((target.photos?.length??0)+files.length>5)throw new Conflict('El registro admite hasta cinco fotos.')
+ target.photos=[...target.photos??[],...files.map(f=>f.id)]
+ for(const photo of files){
+ await putPhoto(user.business!,photo.id,photo.bytes)
+ stored.push(photo.id)
+ }
+ }
  await query('INSERT INTO commercial(business,data) VALUES($1,$2) ON CONFLICT(business) DO UPDATE SET data=excluded.data',user.business,JSON.stringify(updated))
  return updated
+ }).catch(async error=>{
+ await Promise.allSettled(stored.map(id=>removePhoto(user.business!,id)))
+ throw error
  })
  io.to(user.business!).emit('dashboard:updated')
  res.json(visible(result,user))
@@ -286,6 +327,8 @@ app.post('/shop',async(req,res)=>{
 app.use((err:Error,_req:express.Request,res:express.Response,next:express.NextFunction)=>{
  if(res.headersSent)return next(err)
  if(err instanceof Conflict)return res.status(409).json({message:err.message})
+ if(err.name==='MulterError')return res.status(413).json({message:'Hasta 5 fotos de 5 MB cada una.'})
+ if(err instanceof SyntaxError)return res.sendStatus(400)
  res.sendStatus(err instanceof z.ZodError?400:err.name==='SequelizeUniqueConstraintError'?409:500)
 })
 io.use(async(socket,next)=>{

@@ -6,8 +6,8 @@ export function Cart({state,items=false}:{state:State,items?:boolean}){
  const name=items?'items':'payments'
  return <div style={{gridColumn:'1 / -1'}}>
  <Form.List name={name} initialValue={[items?{quantity:1}:{currency:'ARS',method:'Efectivo',amount:0}]}>
- {(fields,{add,remove})=><>
- {fields.map(({key,name})=><Space key={key} wrap align="start">
+ {(fields,{add,remove})=><div className="cart-list">
+ {fields.map(({key,name})=><Space key={key} className={items?'cart-row cart-items':'cart-row'} wrap align="start">
  {items?<Form.Item label="Artículo" name={[name,'id']} rules={[{required:true}]}>
  <Select showSearch optionFilterProp="label" style={{width:260}} options={state.products.filter(p=>p.quantity>0).map(p=>({
  value:p.id,label:[p.name,p.phone?.imei,p.barcode,p.currency,p.price/100].filter(Boolean).join(' · ')
@@ -22,12 +22,12 @@ export function Cart({state,items=false}:{state:State,items?:boolean}){
  <Form.Item label={items?'Cantidad':'Cobro'} name={[name,items?'quantity':'amount']} rules={[{required:true}]}>
  <InputNumber min={items?1:0} precision={items?0:2}/>
  </Form.Item>
- <Button disabled={fields.length===1} onClick={()=>remove(name)}>Quitar</Button>
+ <Button type="text" danger disabled={fields.length===1} onClick={()=>remove(name)}>Quitar</Button>
  </Space>)}
- <Button disabled={fields.length>=(items?100:20)} onClick={()=>add(items?{quantity:1}:{currency:'ARS',method:'Efectivo',amount:0})}>
+ <Button type="dashed" disabled={fields.length>=(items?100:20)} onClick={()=>add(items?{quantity:1}:{currency:'ARS',method:'Efectivo',amount:0})}>
  {items?'Agregar artículo':'Agregar medio de pago'}
  </Button>
- </>}
+ </div>}
  </Form.List>
  </div>
 }
@@ -49,9 +49,9 @@ export function DocumentButton({lines,id,label}:{lines:string[],id:string,label:
  setTimeout(()=>URL.revokeObjectURL(anchor.href),30000)
  }
  return <><Button onClick={()=>setOpen(true)}>{label}</Button>
- <Modal open={open} onCancel={()=>setOpen(false)} footer={<Space><Button onClick={download}>PDF</Button><Button onClick={()=>window.print()}>Imprimir</Button></Space>}>
+ <Modal className="document-dialog" title={label} centered open={open} destroyOnHidden onCancel={()=>setOpen(false)} footer={<Space><Button onClick={download}>Descargar PDF</Button><Button type="primary" onClick={()=>window.print()}>Imprimir</Button></Space>}>
  <style>{'@media print {body * {visibility:hidden} #receipt,#receipt * {visibility:visible} #receipt {position:absolute;inset:0;color:black;background:white} .ant-modal {top:0!important}}'}</style>
- <Select value={width} onChange={setWidth} options={['A4','58 mm','80 mm'].map(value=>({label:value,value}))}/>
+ <div className="paper-options"><span>Formato de impresión</span><Select aria-label="Formato de impresión" value={width} onChange={setWidth} options={['A4','58 mm','80 mm'].map(value=>({label:value,value}))}/></div>
  <style>{'@media print {#receipt {width:'+ (width==='A4'?'100%':width==='58 mm'?'48mm':'70mm')+';overflow-wrap:anywhere;font-size:12px}}'}</style>
  <div id="receipt">{lines.map((line,i)=><p key={i}>{line}</p>)}</div>
  </Modal></>

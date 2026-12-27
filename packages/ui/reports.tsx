@@ -16,10 +16,10 @@ export function Reports({state}:{state:State}){
  const metrics={'Facturación':total,'Ganancia en ventas':profit,'Flujo de caja':flow,'Capital en inventario actual':inventory}
  const lines=['MiSistemaPlus · Reporte comercial',currency+' · '+(start||'Inicio')+' a '+(end||'Hoy'),...Object.entries(metrics).map(([k,v])=>k+' '+(v/100).toFixed(2))]
  return <Card>
- <Space wrap>Desde <Input type="date" value={start} onChange={e=>setStart(e.target.value)}/>Hasta <Input type="date" value={end} onChange={e=>setEnd(e.target.value)}/>
- <Select value={currency} onChange={setCurrency} options={['ARS','USD'].map(value=>({value,label:value}))}/>
+ <Space wrap className="report-filter"><label>Desde <Input type="date" max={end||undefined} value={start} onChange={e=>setStart(e.target.value)}/></label><label>Hasta <Input type="date" min={start||undefined} value={end} onChange={e=>setEnd(e.target.value)}/></label>
+ <label>Moneda<Select value={currency} onChange={setCurrency} options={['ARS','USD'].map(value=>({value,label:value}))}/></label>
  <DocumentButton label="Exportar reporte" id="reporte" lines={lines}/></Space>
- <Space wrap>{Object.entries(metrics).map(([key,value])=><Statistic key={key} title={key} value={value/100} precision={2}/>)}</Space>
+ <div className="report-metrics">{Object.entries(metrics).map(([key,value])=><Statistic key={key} title={key} value={value/100} precision={2} prefix={currency}/>)}</div>
  <Table rowKey="id" scroll={{x:600}} dataSource={sales} columns={[
  {title:'Fecha',render:(_,s)=>new Date(s.date).toLocaleDateString('es-AR')},
  {title:'Venta',render:(_,s)=>s.total/100},{title:'Ganancia',render:(_,s)=>s.profit/100},

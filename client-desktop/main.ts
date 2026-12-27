@@ -3,7 +3,7 @@ import {PGlite} from '@electric-sql/pglite'
 import {randomBytes,randomUUID,createHash} from 'node:crypto'
 import {verifyLicense} from '../packages/modules/core/index'
 import {join} from 'node:path'
-import {readFileSync,writeFileSync,existsSync,mkdirSync,readdirSync} from 'node:fs'
+import {readFileSync,writeFileSync,existsSync,mkdirSync,readdirSync,unlinkSync} from 'node:fs'
 import express from 'express'
 import bcrypt from 'bcryptjs'
 import {z} from 'zod'
@@ -13,9 +13,10 @@ const remote=process.env.MSP_REMOTE!
 const publicKey=process.env.MSP_PUBLIC!
 const directory=app.getPath('userData')
 const file=join(directory,'activation.bin')
+ const sessionFile=join(directory,'session.bin')
 const secret=randomBytes(32).toString('hex')
 const local=express()
-const credentials=z.object({email:z.string().email(),password:z.string().min(12).max(72)})
+const credentials=z.object({email:z.string().email(),password:z.string().min(6).max(72)})
 type Activation={device:string,email:string,hash:string,payload:string,signature:string,suspended?:boolean}
 let activation:Activation|undefined
 let logged=false
@@ -26,6 +27,7 @@ function validate(a:Activation){
  return verifyLicense(a,publicKey)
 }
 function suspend(){
+ if(existsSync(sessionFile))unlinkSync(sessionFile)
  if(activation)save({...activation,suspended:true})
  logged=false
  window.reload()
@@ -50,10 +52,11 @@ let initialToken=''
 async function login(input:unknown){
  const {email,password}=credentials.parse(input)
  const prior=activation
- const response=await fetch(remote+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password}),signal:AbortSignal.timeout(5000)}).catch(()=>null)
+ const response=await fetch(remote+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,persistent:true}),signal:AbortSignal.timeout(5000)}).catch(()=>null)
  if(!response||response.status>=500){
  if(!prior||email!==prior.email||!await bcrypt.compare(password,prior.hash))throw Error('Se requiere activación en línea')
  validate(prior)
+ writeFileSync(sessionFile,safeStorage.encryptString(JSON.stringify({device:prior.device})))
  return
  }
  if(!response.ok)throw Error('Acceso rechazado')
@@ -66,8 +69,12 @@ async function login(input:unknown){
  if(prior&&JSON.parse(prior.payload).business!==validate(next).business)throw Error('Esta instalación pertenece a otro negocio')
  validate(next)
  save(next)
+ writeFileSync(sessionFile,safeStorage.encryptString(JSON.stringify({device,refresh:auth.refresh})))
+ connect(auth.access)
+}
+function connect(access:string){
  socket?.disconnect()
- socket=io(remote,{auth:{token:auth.access}})
+ socket=io(process.env.MSP_SOCKET!,{path:process.env.MSP_SOCKET_PATH,auth:{token:access}})
  socket.on('license:suspended',suspend)
  socket.on('license:renewed',()=>syncLicense().catch(()=>undefined))
  socket.on('connect',()=>syncLicense().catch(()=>undefined))
@@ -130,6 +137,19 @@ async function start(){
  }
  setInterval(()=>automatic().catch(error=>dialog.showErrorBox('Copia automática',String(error))),60000)
  const handlers={
+ resume:async()=>{
+ if(!activation||activation.suspended||!existsSync(sessionFile))return null
+ const saved=JSON.parse(safeStorage.decryptString(readFileSync(sessionFile)))
+ if(saved.device!==activation.device)return null
+ try{validate(activation)}catch{return null}
+ if(saved.refresh){
+ const res=await fetch(remote+'/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh:saved.refresh}),signal:AbortSignal.timeout(5000)}).catch(()=>null)
+ if(res?.status===401||res?.status===403){unlinkSync(sessionFile);return null}
+ if(res?.ok)connect((await res.json()).access)
+ }
+ logged=true
+ return request()
+ },
  login:async(body:unknown)=>{if(await login(body)==='reset')return 'reset';logged=true;return request()},
  password:async(body:unknown)=>{
  if(!initialToken)throw Error('Iniciá sesión')
@@ -138,7 +158,13 @@ async function start(){
  if(!res.ok)throw Error('No se pudo cambiar la contraseña')
  initialToken=''
  },
- logout:()=>{logged=false;socket?.disconnect()},
+ logout:async()=>{
+ logged=false;socket?.disconnect()
+ if(!existsSync(sessionFile))return
+ const {refresh}=JSON.parse(safeStorage.decryptString(readFileSync(sessionFile)))
+ unlinkSync(sessionFile)
+ if(refresh)await fetch(remote+'/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh}),signal:AbortSignal.timeout(5000)}).catch(()=>null)
+ },
  read:()=>request(),write:(body:unknown)=>request(operation.parse(body)),
  backups:async(value:unknown)=>{
  if(value!==undefined)writeFileSync(settings,String(z.number().int().min(0).max(720).parse(value)))
@@ -168,7 +194,7 @@ async function start(){
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}))
  window.webContents.on('will-navigate',event=>event.preventDefault())
  for(const [key,handler] of Object.entries(handlers))ipcMain.handle(key,(event,body)=>{
- if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||!['login','password'].includes(key)&&!logged)throw Error('Acceso denegado')
+ if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||!['login','password','resume'].includes(key)&&!logged)throw Error('Acceso denegado')
  return handler(body)
  })
  await window.loadFile(join(__dirname,'index.html'))
